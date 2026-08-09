@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart'; // El nuevo paquete para abrir Google
 import '../widgets/clothing_card.dart';
 import '../services/ai_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class WardrobeScreen extends StatefulWidget {
   const WardrobeScreen({super.key});
@@ -132,19 +133,21 @@ class _WardrobeScreenState extends State<WardrobeScreen> {
                 width: double.infinity,
                 height: 50,
                 child: ElevatedButton(
-                  onPressed: () {
-                    // --- ESCUDO ANTI-SPAM ---
+                  onPressed: () async { // <-- Ojo, ahora es async
                     String link = linkCtrl.text.trim().toLowerCase();
                     String brand = brandCtrl.text.trim().toLowerCase();
+                    String category = categoryCtrl.text.trim();
+                    String color = colorCtrl.text.trim();
+                    String style = styleCtrl.text.trim();
 
+                    // --- 1. ESCUDO ANTI-SPAM ---
                     if (link.isNotEmpty && brand.isNotEmpty && brand != 'desconocida') {
                       if (!link.startsWith('http')) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('⚠️ El link debe empezar por http:// o https://'), backgroundColor: Colors.redAccent),
                         );
-                        return; // Bloqueamos el guardado
+                        return; 
                       }
-
                       String normalizedBrand = brand.replaceAll(' ', '').replaceAll('&', 'and');
                       String firstWord = brand.split(' ')[0];
 
@@ -152,16 +155,51 @@ class _WardrobeScreenState extends State<WardrobeScreen> {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(content: Text('🛑 Link sospechoso: No parece coincidir con la marca.'), backgroundColor: Colors.redAccent),
                         );
-                        return; // Bloqueamos el guardado
+                        return; 
                       }
                     }
 
-                    // --- SI TODO ESTÁ BIEN, GUARDAMOS ---
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('✅ Prenda lista para guardar'), backgroundColor: Colors.green),
-                    );
-                    
-                    Navigator.pop(context);
+                    // --- 2. GUARDAR EN SUPABASE ---
+                    try {
+                      final supabase = Supabase.instance.client;
+                      final user = supabase.auth.currentUser;
+
+                      // Comprobamos que el usuario realmente haya iniciado sesión
+                      if (user == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('⚠️ Inicia sesión para guardar ropa'), backgroundColor: Colors.orange),
+                        );
+                        return;
+                      }
+
+                      // Mostramos mensaje de "Guardando..."
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('⏳ Guardando prenda en la nube...')),
+                      );
+
+                      // Insertamos la fila en la tabla de Excel (clothes)
+                      await supabase.from('clothes').insert({
+                        'user_id': user.id, // ¡El DNI del usuario!
+                        'category': category,
+                        'color': color,
+                        'style': style,
+                        'brand': brand,
+                        'link': linkCtrl.text.trim(), // Guardamos el link original sin minúsculas
+                      });
+
+                      if (context.mounted) {
+                        Navigator.pop(context); // Cierra el formulario
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('✅ ¡Prenda guardada con éxito!'), backgroundColor: Colors.green),
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('❌ Error al guardar: $e'), backgroundColor: Colors.redAccent),
+                        );
+                      }
+                    }
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.black,
